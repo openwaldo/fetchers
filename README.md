@@ -192,7 +192,7 @@ Every source declares one physical format:
 | NUL-free UTF-8 text | `text` | none, or `bounded-text` |
 | Markdown | `markdown` | none, or `bounded-text` |
 | Unix mbox | `mbox` | none |
-| One JSON object or one array of objects per file | `json` | record profile |
+| One JSON object, one array of objects, or the array at `records` per file | `json` | record profile |
 | One JSON object per line | `jsonl` | record profile |
 | One record per Parquet row | `parquet` | record profile |
 | Header-bearing CSV/TSV-style turn rows | `delimited` | `delimited-chat` |
@@ -208,6 +208,25 @@ text = casebody.opinions[].text
 role = messages[].role
 meta = upstream_url=metadata.url
 ```
+
+When a JSON file wraps its records in an envelope object, declare `records`
+as the dot-separated key path to the array of records. Each element becomes
+one record and field paths resolve against the element. Values outside the
+array are validated but not mapped. For example, a file shaped like
+`{"table_id": "tasks", "column": [...], "row": [{"task": "..."}, ...]}`
+declares:
+
+```ini
+format = json
+type = record-map
+records = row
+text = task
+```
+
+The fetcher and WALDO both stream the elements instead of decoding the
+envelope, and both reject a missing, duplicated, or non-object path key and a
+target that is not a non-empty array of objects. `records` requires a WALDO
+release that supports it; older releases reject the manifest field.
 
 Repeated `text` paths are concatenated in order. `text-fallback` declares
 lower-priority alternatives. Parquet paths must resolve to scalar leaf columns

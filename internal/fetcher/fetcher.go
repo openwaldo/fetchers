@@ -657,6 +657,9 @@ func inputManifest(cfg config.File, sourceID string) map[string]any {
 	if value := section.One("type"); value != "" {
 		result["type"] = value
 	}
+	if value := section.One("records"); value != "" {
+		result["records"] = value
+	}
 	if value := section.One("on-empty"); value != "" {
 		result["on_empty"] = value
 	}

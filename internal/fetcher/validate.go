@@ -379,7 +379,14 @@ func validateJSON(reader io.Reader, input config.Section) error {
 		}
 		return nil
 	}
-	if delimiter == '{' {
+	if records := input.One("records"); records != "" {
+		if delimiter != '{' {
+			return fmt.Errorf("records path %q requires a top-level JSON object", records)
+		}
+		if err := walkJSONRecords(decoder, records, strings.Split(records, "."), appendRecord); err != nil {
+			return err
+		}
+	} else if delimiter == '{' {
 		object := map[string]any{}
 		for decoder.More() {
 			name, err := decoder.Token()
@@ -427,6 +434,93 @@ func validateJSON(reader io.Reader, input config.Section) error {
 		return fmt.Errorf("invalid trailing JSON: %w", err)
 	}
 	return validateMappedRecords(records, input)
+}
+
+// walkJSONRecords continues after an object's opening brace, follows the
+// declared records key path, and passes each element of the named array to
+// consume. Values off the path are discarded token by token, so a large
+// envelope is never decoded as one value.
+func walkJSONRecords(decoder *json.Decoder, path string, segments []string, consume func(any) error) error {
+	found := false
+	seen := map[string]bool{}
+	for decoder.More() {
+		name, err := decoder.Token()
+		if err != nil {
+			return err
+		}
+		key, ok := name.(string)
+		if !ok {
+			return fmt.Errorf("JSON object key is not a string")
+		}
+		if seen[key] {
+			return fmt.Errorf("records path %q crosses an object with duplicate key %q", path, key)
+		}
+		seen[key] = true
+		if key != segments[0] {
+			if err := skipJSONValue(decoder); err != nil {
+				return err
+			}
+			continue
+		}
+		found = true
+		token, err := decoder.Token()
+		if err != nil {
+			return err
+		}
+		delimiter, _ := token.(json.Delim)
+		if len(segments) > 1 {
+			if delimiter != '{' {
+				return fmt.Errorf("records path %q traverses non-object key %q", path, key)
+			}
+			if err := walkJSONRecords(decoder, path, segments[1:], consume); err != nil {
+				return err
+			}
+			continue
+		}
+		if delimiter != '[' {
+			return fmt.Errorf("records path %q does not name an array", path)
+		}
+		for decoder.More() {
+			var record any
+			if err := decoder.Decode(&record); err != nil {
+				return err
+			}
+			if err := consume(record); err != nil {
+				return err
+			}
+		}
+		if _, err := decoder.Token(); err != nil {
+			return err
+		}
+	}
+	if _, err := decoder.Token(); err != nil {
+		return err
+	}
+	if !found {
+		return fmt.Errorf("records path %q is absent", path)
+	}
+	return nil
+}
+
+func skipJSONValue(decoder *json.Decoder) error {
+	depth := 0
+	for {
+		token, err := decoder.Token()
+		if err != nil {
+			return err
+		}
+		if delimiter, ok := token.(json.Delim); ok {
+			switch delimiter {
+			case '{', '[':
+				depth++
+			case '}', ']':
+				depth--
+			}
+		}
+		if depth == 0 {
+			return nil
+		}
+	}
 }
 
 func validateJSONL(reader io.Reader, input config.Section) error {

@@ -197,7 +197,7 @@ func (file File) Validate() error {
 			return fmt.Errorf("duplicate input declaration %q", id)
 		}
 		seenInputs[id] = true
-		allowed := fields("format type on-empty nul id date language license source context response role content system tools delimiter order tree-root replies rank missing-rank assistant-role start-pattern end-pattern on-malformed source-prefix")
+		allowed := fields("format type records on-empty nul id date language license source context response role content system tools delimiter order tree-root replies rank missing-rank assistant-role start-pattern end-pattern on-malformed source-prefix")
 		lists := fields("text text-fallback meta exclude role-alias")
 		if err := validateFields(input, allowed, lists); err != nil {
 			return err
@@ -240,11 +240,11 @@ func validateInput(section Section) error {
 	}
 	typeName := section.One("type")
 	profileFields := map[string]string{
-		"record-map":               "format type on-empty nul text text-fallback id date language license source meta",
-		"dialogue-pair":            "format type on-empty nul text text-fallback id date language license source context response tools meta",
-		"chat-messages":            "format type on-empty nul id date language license source role content system tools meta role-alias",
+		"record-map":               "format type on-empty nul text text-fallback id date language license source meta records",
+		"dialogue-pair":            "format type on-empty nul text text-fallback id date language license source context response tools meta records",
+		"chat-messages":            "format type on-empty nul id date language license source role content system tools meta role-alias records",
 		"delimited-chat":           "format type on-empty nul id date language license source role content delimiter order meta role-alias",
-		"ranked-conversation-tree": "format type nul id date language license tree-root replies text rank missing-rank role assistant-role",
+		"ranked-conversation-tree": "format type nul id date language license tree-root replies text rank missing-rank role assistant-role records",
 		"bounded-text":             "format type on-empty start-pattern end-pattern",
 		"xml-record":               "format type text id date language license source meta exclude on-malformed source-prefix",
 	}
@@ -282,6 +282,16 @@ func validateInput(section Section) error {
 				return fmt.Errorf("duplicate role-alias source %q", source)
 			}
 			seen[source] = true
+		}
+	}
+	if records := section.One("records"); records != "" {
+		if format != "json" {
+			return fmt.Errorf("records requires format json")
+		}
+		for _, segment := range strings.Split(records, ".") {
+			if segment == "" || strings.ContainsAny(segment, "[]") {
+				return fmt.Errorf("records must be a dot-separated key path such as row or data.items")
+			}
 		}
 	}
 	if typeName == "bounded-text" && format != "text" && format != "markdown" {
